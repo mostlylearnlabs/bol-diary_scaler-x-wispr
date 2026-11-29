@@ -1,1 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bol-Diary</title>
+<style>
+:root{--bg:#e9f0ee;--ink:#10272b;--pri:#0f6b63;--acc:#f2a007;--bad:#c8372d;--line:#b9cbc7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 "Noto Sans Devanagari","Noto Sans",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:var(--ink);color:#fff}
+h1{margin:0;font-size:22px}
+nav button{background:none;color:#cfe3df;border:0;padding:10px 14px;font:inherit;cursor:pointer}
+nav button.on{color:#fff;border-bottom:3px solid var(--acc)}
+main{max-width:640px;margin:0 auto;padding:18px}
+button{min-height:56px;padding:0 20px;border-radius:12px;border:2px solid var(--pri);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--pri);color:#fff}
+.big{width:100%;background:var(--pri);color:#fff;font-size:20px;margin:14px 0}
+.chips{display:flex;gap:10px;margin-bottom:6px}.chips button{flex:1}
+#note{min-height:0;color:var(--bad);font-weight:600}
+#note:not(:empty){padding:10px 12px;border-left:5px solid var(--bad);background:#fff;margin-bottom:10px}
+#mic{width:84px;height:84px;border-radius:50%;margin:10px auto;background:var(--line)}
+#mic.listening{background:var(--pri);animation:pulse 1.2s infinite}
+#mic.speaking{background:var(--acc)}
+@keyframes pulse{50%{box-shadow:0 0 0 18px #0f6b6333}}
+@media (prefers-reduced-motion:reduce){#mic.listening{animation:none}}
+.say{font-size:24px;font-weight:600;text-align:center;margin:8px 0}
+.heard{min-height:28px;text-align:center;color:#46605f;margin:0 0 10px}
+#opts,#confirm{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:10px 0}
+#confirm button{flex:1}
+#typed{display:flex;gap:8px;margin-top:14px}
+#typed input{flex:1;min-height:56px;padding:0 12px;font:inherit;border:2px solid var(--line);border-radius:12px}
+.card{background:#fff;border-radius:14px;padding:14px 16px;margin:12px 0;border:1px solid var(--line)}
+.flag{border-left:6px solid var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:16px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+.bar{display:inline-block;height:12px;background:var(--pri);border-radius:6px;vertical-align:middle}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Bol-Diary</h1>
+<nav><button id="tp" class="on">Patient</button><button id="td">Doctor</button></nav></header>
+
+<main id="vp">
+  <div class="chips">
+    <button data-l="hi" class="on">हिंदी / Hinglish</button>
+    <button data-l="en">English</button>
+  </div>
+  <button id="start" class="big">Start weekly check-in</button>
+  <section id="card" hidden>
+    <div id="note" role="status"></div>
+    <div id="mic" class="idle" aria-hidden="true"></div>
+    <p id="say" class="say"></p>
+    <p id="heard" class="heard"></p>
+    <div id="opts"></div>
+    <div id="confirm" hidden>
+      <button data-y="yes">Yes / हाँ</button><button data-y="no">No / नहीं</button>
+    </div>
+    <form id="typed"><input id="ti" placeholder="Or type what you would say" autocomplete="off"><button>Send</button></form>
+  </section>
+  <section id="result" hidden></section>
+</main>
+
+<main id="vd" hidden>
+  <p>Synthetic demo data only. The app records and summarises. It never diagnoses or prescribes.</p>
+  <button id="demo">Load demo history</button>
+  <div id="dash"></div>
+</main>
+
+<script>
+//#parsers
+const W={zero:0,shunya:0,'शून्य':0,ek:1,one:1,'एक':1,do:2,two:2,'दो':2,teen:3,three:3,'तीन':3,
+  char:4,chaar:4,four:4,'चार':4,paanch:5,panch:5,five:5,'पांच':5,'पाँच':5,chhe:6,che:6,six:6,'छह':6,saat:7,seven:7,'सात':7};
+const NO=/\b(nahi|nahin|no|not|galat|never)\b|नहीं|नही|गलत/gi;
+const YES=/\b(haan|han|ha|yes|yeah|sahi|theek|correct|right)\b|हाँ|हां|सही|ठीक/gi;
+const EMG=/swelling|sujan|breath|saans|emergency|सूजन|सांस/i;
+const norm=s=>s.toLowerCase().replace(/[।.,!?]/g,' ');
+function num(s){
+  const m=s.match(/\d+(\.\d+)?/);
+  if(m)return +m[0];
+  for(const w of norm(s).split(/\s+/))if(w in W)return W[w];
+  return null;
+}
+const hasNo=s=>{NO.lastIndex=0;return NO.test(s)};
+const hasYes=s=>{YES.lastIndex=0;return YES.test(s)};
+function pDays(s){
+  if(/\b(roz|daily|everyday|every day)\b|रोज|हर दिन/i.test(s))return 7;
+  const n=num(s);
+  if(n!==null)return n<=7?n:null;
+  return hasNo(s)?0:null;
+}
+function pHours(s){
+  if(/aadha|half|आधा/i.test(s))return 0.5;
+  const n=num(s);
+  if(n!==null)return n<=14?n:null;
+  return hasNo(s)?0:null;
+}
+function pSun(s){
+  if(/kabhi nahi|never|कभी नहीं|nahi|नहीं|\bno\b/i.test(s))return 'never';
+  if(/kabhi|sometimes|कभी|some/i.test(s))return 'sometimes';
+  if(/roz|always|hamesha|every|रोज|हमेशा/i.test(s))return 'always';
+  return null;
+}
+const EF={burning:/jalan|jalna|burn|जलन/i,itching:/khujli|itch|खुजली/i,redness:/laal|lali|red|लाल/i};
+function pEff(s){
+  const e=Object.keys(EF).filter(k=>EF[k].test(s));
+  let sev=null;
+  if(/bahut|tez|zyada|severe|very|बहुत|तेज/i.test(s))sev='severe';
+  else if(/thoda|halka|mild|थोड़ा|हल्का/i.test(s))sev='mild';
+  else if(/moderate/i.test(s)||e.length)sev='moderate';
+  if(!e.length&&(hasNo(s)||/none/i.test(s)))return{effects:[],severity:'none'};
+  return e.length?{effects:e,severity:sev}:null;
+}
+//#end
+const $=s=>document.querySelector(s);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const REC={hi:'hi-IN',en:'en-IN'};
+let lang='hi',resolver=null,tapOnly=!SR;
+
+const Q=[
+ {k:'adherence_days',p:{hi:'इस हफ्ते आपने दवाई कितने दिन लगाई?',en:'On how many days this week did you apply your medicine?'},
+  parse:pDays,show:v=>v+' day(s)',opts:[0,1,2,3,4,5,6,7]},
+ {k:'sun_hours',p:{hi:'आप रोज़ धूप में कितने घंटे रहे?',en:'How many hours a day were you in the sun?'},
+  parse:pHours,show:v=>v+' hour(s) a day',opts:[0,1,2,3,4,6]},
+ {k:'sunscreen',p:{hi:'बाहर जाते समय क्या आपने सनस्क्रीन लगाया?',en:'Did you apply sunscreen when outdoors?'},
+  parse:pSun,show:v=>v,opts:['always','sometimes','never']},
+ {k:'effects',p:{hi:'क्या जलन, खुजली या लालपन हुआ?',en:'Any burning, itching or redness?'},
+  parse:pEff,show:v=>v.severity==='none'?'no side effects':v.effects.join(', ')+' ('+v.severity+')',
+  opts:['none','burning','itching','redness']},
+ {k:'note',p:{hi:'डॉक्टर को और कुछ बताना है?',en:'Anything else to tell the doctor?'},
+  parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['no']}
+];
+const T={
+ silent:{hi:'आवाज़ सुनाई नहीं दी। मैं धीरे से दोबारा पूछता हूँ।',en:"I didn't hear anything. I will ask again, slowly."},
+ miss:{hi:'माफ़ कीजिए, समझ नहीं आया। कृपया दोबारा बोलिए।',en:"Sorry, I couldn't catch that. Please say it again."},
+ tap:{hi:'नीचे दिए बटन दबाकर जवाब दें।',en:'Please tap an answer below.'},
+ noise:{hi:'यहाँ शोर है। शांत जगह जाएँ या फ़ोन पास रखें।',en:'It is noisy here. Move somewhere quieter or hold the phone closer.'},
+ mic:{hi:'माइक उपलब्ध नहीं है। बटन दबाएँ या लिखें।',en:'Microphone unavailable. Use the buttons or type.'},
+ heard:{hi:s=>'मैंने सुना: '+s+'। क्या यह सही है?',en:s=>'I heard: '+s+'. Is that right?'},
+ fixed:{hi:s=>'ठीक है: '+s,en:s=>'Okay: '+s},
+ emg:{hi:'सूजन या सांस की दिक्कत में तुरंत डॉक्टर या नज़दीकी क्लिनिक से संपर्क करें।',en:'Contact your doctor or the nearest clinic right now.'}
+};
+
+const setState=s=>{$('#mic').className=s};
+const setNote=t=>{$('#note').textContent=t||''};
+
+function speak(text,rate=1){
+  return new Promise(res=>{
+    $('#say').textContent=text;
+    if(!('speechSynthesis' in window))return res();
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang=REC[lang];u.rate=rate;
+    u.onstart=()=>setState('speaking');
+    u.onend=()=>{setState('idle');res()};
+    u.onerror=()=>res();
+    setTimeout(res,9000);
+    speechSynthesis.speak(u);
+  });
+}
+
+function listen(ms){
+  return new Promise(res=>{
+    let done=false,rec=null,timer=null;
+    const fin=r=>{
+      if(done)return;
+      done=true;clearTimeout(timer);resolver=null;
+      try{rec&&rec.stop()}catch(e){}
+      setState('idle');res(r);
+    };
+    resolver=fin;
+    $('#heard').textContent='';
+    if(ms)timer=setTimeout(()=>fin(null),ms);
+    if(SR&&!tapOnly){
+      rec=new SR();rec.lang=REC[lang];rec.interimResults=true;
+      rec.onresult=e=>{
+        const r=e.results[e.results.length-1];
+        $('#heard').textContent=r[0].transcript;
+        if(r.isFinal)fin({text:r[0].transcript,conf:r[0].confidence||1});
+      };
+      try{rec.start();setState('listening')}catch(e){}
+    }
+  });
+}
+
+const answer=(text,conf=1)=>resolver&&resolver({text:String(text),conf});
+
+function showOpts(q,on=true){
+  const box=$('#opts');
+  box.hidden=!on;
+  box.innerHTML='';
+  q.opts.forEach(o=>{
+    const b=document.createElement('button');
+    b.textContent=o;
+    b.onclick=()=>answer(o);
+    box.appendChild(b);
+  });
+}
+
+async function ask(q){
+  let silent=0,miss=0;
+  while(true){
+    showOpts(q);
+    await speak(q.p[lang],silent?0.8:1);
+    const r=await listen(silent>=2||tapOnly?0:8000);
+    if(!r){
+      silent++;
+      if(silent===1)await speak(T.silent[lang],0.9);
+      if(silent>=2)setNote(T.tap[lang]);
+      continue;
+    }
+    if(EMG.test(r.text))throw 'emergency';
+    const v=q.parse(r.text);
+    if(v===null||v===undefined){
+      if(++miss>=2){setNote(T.tap[lang]);silent=2}
+      else{setNote(T.miss[lang]);await speak(T.miss[lang])}
+      continue;
+    }
+    setNote('');
+    showOpts(q,false);
+    $('#confirm').hidden=false;
+    await speak(T.heard[lang](q.show(v)));
+    const c=await listen(9000);
+    $('#confirm').hidden=true;
+    if(!c){silent++;continue}
+    if(hasYes(c.text)&&!hasNo(c.text))return{v,low:r.conf<0.75};
+    if(hasNo(c.text)&&q.k!=='note'){
+      const rest=c.text.replace(NO,' ').replace(YES,' ').trim();
+      const v2=rest?q.parse(rest):null;
+      if(v2!==null&&v2!==undefined){
+        await speak(T.fixed[lang](q.show(v2)));
+        return{v:v2,low:false};
+      }
+    }
+  }
+}
+
+async function noiseCheck(){
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ctx=new AudioContext(),a=ctx.createAnalyser();
+    ctx.createMediaStreamSource(s).connect(a);
+    const d=new Uint8Array(a.fftSize);
+    let peak=0;const t0=Date.now();
+    while(Date.now()-t0<1200){
+      a.getByteTimeDomainData(d);
+      let sum=0;for(const x of d)sum+=((x-128)/128)**2;
+      peak=Math.max(peak,Math.sqrt(sum/d.length));
+      await new Promise(r=>setTimeout(r,100));
+    }
+    s.getTracks().forEach(t=>t.stop());ctx.close();
+    if(peak>0.08){setNote(T.noise[lang]);await speak(T.noise[lang])}
+  }catch(e){tapOnly=true;setNote(T.mic[lang])}
+}
+
+function hist(){try{return JSON.parse(localStorage.getItem('bd')||'[]')}catch(e){return[]}}
+function save(a){try{const h=hist();h.push(a);localStorage.setItem('bd',JSON.stringify(h))}catch(e){}}
+
+async function run(){
+  $('#start').hidden=true;$('#card').hidden=false;$('#result').hidden=true;
+  await noiseCheck();
+  const a={date:new Date().toISOString().slice(0,10),low:[]};
+  try{
+    for(const q of Q){
+      const r=await ask(q);
+      a[q.k]=r.v;
+      if(r.low)a.low.push(q.k);
+    }
+  }catch(e){
+    if(e==='emergency'){
+      $('#card').hidden=true;
+      const r=$('#result');r.hidden=false;
+      r.innerHTML='<div class="card flag"><b>'+T.emg[lang]+'</b></div>';
+      speak(T.emg[lang]);return;
+    }
+    throw e;
+  }
+  save(a);
+  $('#card').hidden=true;
+  const r=$('#result');r.hidden=false;
+  r.innerHTML='<div class="card"><b>Saved. Thank you / धन्यवाद.</b><br>Medicine: '+a.adherence_days+' days<br>Sun: '+a.sun_hours+' h/day<br>Sunscreen: '+a.sunscreen+'<br>Side effects: '+Q[3].show(a.effects)+'<br>Note: '+a.note+'</div><button class="big" onclick="location.reload()">New check-in</button>';
+  speak(lang==='hi'?'धन्यवाद। आपका जवाब सेव हो गया।':'Thank you. Your check-in is saved.');
+}
+
+function flags(h){
+  const f=[],n=h.length,last=h[n-1];
+  if(!last)return f;
+  if(last.effects&&last.effects.severity==='severe')f.push('Severe irritation reported');
+  if(n>=2&&h[n-1].adherence_days<4&&h[n-2].adherence_days<4)f.push('Adherence below 50% for two weeks');
+  if(last.low&&last.low.length)f.push('Low-confidence speech on: '+last.low.join(', '));
+  return f;
+}
+
+function renderDoc(){
+  const h=hist(),box=$('#dash');
+  if(!h.length){box.innerHTML='<p>No check-ins yet. Complete one in the Patient tab or load demo history.</p>';return}
+  const fl=flags(h);
+  let html=fl.map(x=>'<div class="card flag">'+x+'</div>').join('');
+  html+='<div class="card"><table><tr><th>Date</th><th>Medicine days</th><th>Sun h</th><th>Sunscreen</th><th>Side effects</th></tr>';
+  h.forEach(a=>{
+    html+='<tr><td>'+a.date+'</td><td><span class="bar" style="width:'+a.adherence_days*10+'px"></span> '+a.adherence_days+'</td><td>'+a.sun_hours+'</td><td>'+a.sunscreen+'</td><td>'+Q[3].show(a.effects)+'</td></tr>';
+  });
+  html+='</table></div>';
+  const q=h.filter(a=>a.note&&a.note!=='no').map(a=>'<p>'+a.date+': "'+a.note+'"</p>').join('');
+  box.innerHTML=html+(q?'<div class="card"><b>Patient notes</b>'+q+'</div>':'');
+}
+
+$('#demo').onclick=()=>{
+  const d=[[6,1,'always','none'],[5,2,'sometimes','mild'],[3,3,'never','burning'],[2,4,'never','burning bahut']];
+  localStorage.setItem('bd',JSON.stringify(d.map((x,i)=>({
+    date:'2026-11-0'+(i*2+1),adherence_days:x[0],sun_hours:x[1],sunscreen:x[2],effects:pEff(x[3]),note:i===3?'jalan badh gayi hai':'no',low:[]
+  }))));
+  renderDoc();
+};
+document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{
+  lang=b.dataset.l;
+  document.querySelectorAll('.chips button').forEach(x=>x.classList.toggle('on',x===b));
+});
+document.querySelectorAll('#confirm button').forEach(b=>b.onclick=()=>answer(b.dataset.y));
+$('#typed').onsubmit=e=>{e.preventDefault();const v=$('#ti').value.trim();if(v){answer(v);$('#ti').value=''}};
+$('#start').onclick=run;
+$('#tp').onclick=()=>{$('#vp').hidden=false;$('#vd').hidden=true;$('#tp').classList.add('on');$('#td').classList.remove('on')};
+$('#td').onclick=()=>{$('#vp').hidden=true;$('#vd').hidden=false;$('#td').classList.add('on');$('#tp').classList.remove('on');renderDoc()};
+</script>
+</body>
+</html>
 

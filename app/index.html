@@ -49,6 +49,16 @@ h2{font-size:20px;margin:18px 0 6px}
 <header><h1>Bol-Diary</h1>
 <nav><button id="tp" class="on">Patient</button><button id="td">Doctor</button></nav></header>
 
+<details open style="max-width:604px;margin:14px auto 0;width:calc(100% - 36px);background:#fff;border:1px solid var(--line);border-left:6px solid var(--acc);border-radius:12px;padding:10px 14px;font-size:16px">
+  <summary style="cursor:pointer;font-weight:600">How to try (tap to hide or show)</summary>
+  <ol style="margin:8px 0;padding-left:22px">
+    <li><b>Doctor</b> tab: fill in a made-up patient and tap <b>Generate prescription</b>.</li>
+    <li><b>Patient</b> tab: pick that prescription, tap <b>Start weekly check-in</b>, then speak, tap or type your answers.</li>
+    <li><b>Doctor</b> tab again: read the check-in summary.</li>
+  </ol>
+  <p style="margin:0">Data stays in this browser only, so do all steps in the same browser on the same device.</p>
+</details>
+  
 <main id="vp">
   <div class="chips">
     <button data-l="hi" class="on">हिंदी / Hinglish</button>

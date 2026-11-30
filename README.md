@@ -31,4 +31,7 @@ Fallback to tap buttons or typing if voice fails
 
 Red-flag detection (severe irritation, low adherence)
 
-Works fully offline in the browser (data stays in localStorage)
+Runs without a backend; data stays in the browser. Speech recognition needs internet and Chrome or Edge.
+
+
+NOTE: code was built with AI assistance

@@ -329,8 +329,8 @@ function showInfo(){
 }
 function buildQ(rx){
   if(!rx)return Q;
-  const base=Q.filter(q=>rx.keys.includes(q.k));
-  const extra=rx.custom.map((c,i)=>({k:'c'+i,p:{hi:c.hi,en:c.en},parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['yes','no'],free:true}));
+  const base=Q.filter(q=>(rx.keys||[]).includes(q.k));
+  const extra=(rx.custom||[]).map((c,i)=>({k:'c'+i,p:{hi:c.hi,en:c.en},parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['yes','no'],free:true}));
   return base.concat(extra);
 }
 
@@ -384,6 +384,15 @@ function flags(h){
   if(last.low&&last.low.length)f.push('Low-confidence speech on: '+last.low.join(', '));
   return f;
 }
+function fix(a){
+  if(a.qa&&a.at)return a;
+  const qa=a.qa||[];
+  if(!a.qa)Q.forEach(q=>{
+    const v=a[q.k];
+    if(v!==undefined&&v!==null)try{qa.push({q:q.p.en,a:q.show(v)})}catch(e){}
+  });
+  return Object.assign({},a,{qa,at:a.at||(a.date?a.date+'T00:00:00':new Date(0).toISOString()),low:a.low||[],rx:a.rx||null});
+}
 function group(rx,list){
   const mine=list.filter(a=>rx?a.rx===rx.code:!a.rx).sort((x,y)=>new Date(x.at)-new Date(y.at));
   if(!rx&&!mine.length)return'';
@@ -399,7 +408,7 @@ function group(rx,list){
 function renderDoc(){
   const box=$('#dash');
   try{
-    const rxs=store.get('bd_rx').slice().reverse(),list=store.get('bd');
+    const rxs=store.get('bd_rx').slice().reverse(),list=store.get('bd').map(fix);
     const html=rxs.map(r=>group(r,list)).join('')+group(null,list);
     box.innerHTML=html||'<p>No prescriptions or check-ins yet. Generate a prescription above, then complete a check-in in the Patient tab.</p>';
   }catch(e){box.innerHTML='<div class="card flag">Could not show summaries: '+esc(e.message)+'</div>'}

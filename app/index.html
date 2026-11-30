@@ -36,6 +36,12 @@ button.on{background:var(--pri);color:#fff}
 table{width:100%;border-collapse:collapse;font-size:16px}
 td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
 .bar{display:inline-block;height:12px;background:var(--pri);border-radius:6px;vertical-align:middle}
+label.f{display:block;margin:8px 0;font-weight:600}
+.f input,.f select{display:block;width:100%;min-height:52px;padding:0 12px;font:inherit;border:2px solid var(--line);border-radius:12px;margin-top:4px;background:#fff}
+.qrow{display:flex;gap:10px;align-items:center;min-height:44px}.qrow input{width:22px;height:22px}
+.f2{display:flex;gap:8px;margin:10px 0}.f2 input{flex:1;min-height:52px;padding:0 10px;font:inherit;border:2px solid var(--line);border-radius:12px;min-width:0}
+.ci{border-top:1px solid var(--line);padding:8px 0}.ci ul{margin:4px 0 0;padding-left:20px}
+h2{font-size:20px;margin:18px 0 6px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -48,6 +54,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
     <button data-l="hi" class="on">हिंदी / Hinglish</button>
     <button data-l="en">English</button>
   </div>
+  <div id="pick"><label class="f">Prescription from your doctor<select id="rxSel"></select></label><p id="rxInfo" class="heard"></p></div>
   <button id="start" class="big">Start weekly check-in</button>
   <section id="card" hidden>
     <div id="note" role="status"></div>
@@ -65,6 +72,18 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
 
 <main id="vd" hidden>
   <p>Synthetic demo data only. The app records and summarises. It never diagnoses or prescribes.</p>
+  <section class="card" id="rxTile">
+    <h2>New prescription</h2>
+    <label class="f">Patient name<input id="rxName" autocomplete="off"></label>
+    <label class="f">Patient ID<input id="rxId" autocomplete="off"></label>
+    <label class="f">Principal complaint<input id="rxComp" placeholder="e.g. Melasma on both cheeks" autocomplete="off"></label>
+    <p><b>Questions the patient will be asked</b></p>
+    <div id="rxQs"></div>
+    <div class="f2"><input id="cqEn" placeholder="Add your own question (English)"><input id="cqHi" placeholder="Hindi (optional)"><button id="cqAdd" type="button">Add</button></div>
+    <button id="rxGen" class="big" type="button">Generate prescription</button>
+    <div id="rxOut" role="status"></div>
+  </section>
+  <h2>Check-in summaries</h2>
   <button id="demo">Load demo history</button>
   <div id="dash"></div>
 </main>
@@ -130,7 +149,7 @@ const Q=[
   parse:pEff,show:v=>v.severity==='none'?'no side effects':v.effects.join(', ')+' ('+v.severity+')',
   opts:['none','burning','itching','redness']},
  {k:'note',p:{hi:'डॉक्टर को और कुछ बताना है?',en:'Anything else to tell the doctor?'},
-  parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['no']}
+  parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['no'],free:true}
 ];
 const T={
  silent:{hi:'आवाज़ सुनाई नहीं दी। मैं धीरे से दोबारा पूछता हूँ।',en:"I didn't hear anything. I will ask again, slowly."},
@@ -226,7 +245,7 @@ async function ask(q){
     $('#confirm').hidden=true;
     if(!c){silent++;continue}
     if(hasYes(c.text)&&!hasNo(c.text))return{v,low:r.conf<0.75};
-    if(hasNo(c.text)&&q.k!=='note'){
+    if(hasNo(c.text)&&!q.free){
       const rest=c.text.replace(NO,' ').replace(YES,' ').trim();
       const v2=rest?q.parse(rest):null;
       if(v2!==null&&v2!==undefined){
@@ -255,18 +274,88 @@ async function noiseCheck(){
   }catch(e){tapOnly=true;setNote(T.mic[lang])}
 }
 
-function hist(){try{return JSON.parse(localStorage.getItem('bd')||'[]')}catch(e){return[]}}
-function save(a){try{const h=hist();h.push(a);localStorage.setItem('bd',JSON.stringify(h))}catch(e){}}
+const store={
+  get(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return[]}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
+};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=iso=>{const d=new Date(iso);return d.toLocaleDateString('en-IN')+', '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})};
+let customQs=[];
+
+/* ---------- Doctor: prescription tile ---------- */
+function renderRxQs(){
+  const box=$('#rxQs');
+  box.innerHTML='';
+  Q.forEach(q=>{
+    box.insertAdjacentHTML('beforeend','<label class="qrow"><input type="checkbox" data-k="'+q.k+'" checked> '+esc(q.p.en)+'</label>');
+  });
+  customQs.forEach((c,i)=>{
+    box.insertAdjacentHTML('beforeend','<label class="qrow"><input type="checkbox" data-c="'+i+'" checked> '+esc(c.en)+' (added)</label>');
+  });
+}
+function addCustom(){
+  const en=$('#cqEn').value.trim();
+  if(!en)return;
+  customQs.push({en,hi:$('#cqHi').value.trim()||en});
+  $('#cqEn').value='';$('#cqHi').value='';
+  renderRxQs();
+}
+function generateRx(){
+  const name=$('#rxName').value.trim(),pid=$('#rxId').value.trim(),comp=$('#rxComp').value.trim();
+  const keys=[...document.querySelectorAll('#rxQs input[data-k]:checked')].map(x=>x.dataset.k);
+  const custom=[...document.querySelectorAll('#rxQs input[data-c]:checked')].map(x=>customQs[+x.dataset.c]);
+  const out=$('#rxOut');
+  if(!name||!pid||!comp){out.innerHTML='<div class="card flag">Enter the patient name, ID and principal complaint.</div>';return}
+  if(!keys.length&&!custom.length){out.innerHTML='<div class="card flag">Select at least one question.</div>';return}
+  const rx={code:'RX-'+Math.floor(1000+Math.random()*9000),name,pid,complaint:comp,keys,custom,created:new Date().toISOString()};
+  const list=store.get('bd_rx');list.push(rx);
+  if(!store.set('bd_rx',list)){out.innerHTML='<div class="card flag">Could not save: browser storage is blocked. Open the app at http://localhost:3000.</div>';return}
+  out.innerHTML='<div class="card"><b>Prescription '+rx.code+' generated</b> for '+esc(name)+' ('+esc(pid)+'), '+fmt(rx.created)+'.<br>Ask the patient to open the Patient tab and pick this prescription.</div>';
+  ['#rxName','#rxId','#rxComp'].forEach(i=>$(i).value='');
+  customQs=[];renderRxQs();renderSel();renderDoc();
+}
+
+/* ---------- Patient: pick prescription, build questions ---------- */
+function renderSel(){
+  const sel=$('#rxSel'),list=store.get('bd_rx');
+  sel.innerHTML='<option value="">General check-in (no prescription)</option>'+
+    list.map(r=>'<option value="'+r.code+'">'+esc(r.name)+' ('+esc(r.pid)+') - '+esc(r.complaint)+'</option>').join('');
+  if(list.length)sel.value=list[list.length-1].code;
+  showInfo();
+}
+function showInfo(){
+  const r=store.get('bd_rx').find(x=>x.code===$('#rxSel').value);
+  $('#rxInfo').textContent=r?'Prescribed '+fmt(r.created)+' for: '+r.complaint:'';
+}
+function buildQ(rx){
+  if(!rx)return Q;
+  const base=Q.filter(q=>rx.keys.includes(q.k));
+  const extra=rx.custom.map((c,i)=>({k:'c'+i,p:{hi:c.hi,en:c.en},parse:s=>s.trim()||null,show:v=>'"'+v+'"',opts:['yes','no'],free:true}));
+  return base.concat(extra);
+}
+
+/* ---------- Saving a check-in ---------- */
+function record(rx,items){
+  const a={at:new Date().toISOString(),rx:rx?rx.code:null,name:rx?rx.name:'',pid:rx?rx.pid:'',complaint:rx?rx.complaint:'',low:[],qa:[]};
+  items.forEach(it=>{
+    a.qa.push({q:it.q.p.en,a:it.q.show(it.v)});
+    if(!it.q.free||it.q.k==='note')a[it.q.k]=it.v;
+    if(it.low)a.low.push(it.q.k);
+  });
+  const h=store.get('bd');h.push(a);
+  return store.set('bd',h);
+}
 
 async function run(){
-  $('#start').hidden=true;$('#card').hidden=false;$('#result').hidden=true;
+  const rx=store.get('bd_rx').find(r=>r.code===$('#rxSel').value)||null;
+  const qs=buildQ(rx);
+  $('#start').hidden=true;$('#pick').hidden=true;$('#card').hidden=false;$('#result').hidden=true;
   await noiseCheck();
-  const a={date:new Date().toISOString().slice(0,10),low:[]};
+  const items=[];
   try{
-    for(const q of Q){
+    for(const q of qs){
       const r=await ask(q);
-      a[q.k]=r.v;
-      if(r.low)a.low.push(q.k);
+      items.push({q,v:r.v,low:r.low});
     }
   }catch(e){
     if(e==='emergency'){
@@ -277,42 +366,58 @@ async function run(){
     }
     throw e;
   }
-  save(a);
+  const ok=record(rx,items);
   $('#card').hidden=true;
   const r=$('#result');r.hidden=false;
-  r.innerHTML='<div class="card"><b>Saved. Thank you / धन्यवाद.</b><br>Medicine: '+a.adherence_days+' days<br>Sun: '+a.sun_hours+' h/day<br>Sunscreen: '+a.sunscreen+'<br>Side effects: '+Q[3].show(a.effects)+'<br>Note: '+a.note+'</div><button class="big" onclick="location.reload()">New check-in</button>';
+  r.innerHTML='<div class="card"><b>'+(ok?'Saved. Thank you / धन्यवाद.':'Could not save: open the app at http://localhost:3000')+'</b><ul>'+
+    items.map(i=>'<li>'+esc(i.q.p.en)+' <b>'+esc(i.q.show(i.v))+'</b></li>').join('')+
+    '</ul></div><button class="big" onclick="location.reload()">New check-in</button>';
   speak(lang==='hi'?'धन्यवाद। आपका जवाब सेव हो गया।':'Thank you. Your check-in is saved.');
 }
 
+/* ---------- Doctor: summaries ---------- */
 function flags(h){
   const f=[],n=h.length,last=h[n-1];
   if(!last)return f;
   if(last.effects&&last.effects.severity==='severe')f.push('Severe irritation reported');
-  if(n>=2&&h[n-1].adherence_days<4&&h[n-2].adherence_days<4)f.push('Adherence below 50% for two weeks');
+  if(n>=2&&h[n-1].adherence_days<4&&h[n-2].adherence_days<4)f.push('Adherence below 50% for two check-ins in a row');
   if(last.low&&last.low.length)f.push('Low-confidence speech on: '+last.low.join(', '));
   return f;
 }
-
-function renderDoc(){
-  const h=hist(),box=$('#dash');
-  if(!h.length){box.innerHTML='<p>No check-ins yet. Complete one in the Patient tab or load demo history.</p>';return}
-  const fl=flags(h);
-  let html=fl.map(x=>'<div class="card flag">'+x+'</div>').join('');
-  html+='<div class="card"><table><tr><th>Date</th><th>Medicine days</th><th>Sun h</th><th>Sunscreen</th><th>Side effects</th></tr>';
-  h.forEach(a=>{
-    html+='<tr><td>'+a.date+'</td><td><span class="bar" style="width:'+a.adherence_days*10+'px"></span> '+a.adherence_days+'</td><td>'+a.sun_hours+'</td><td>'+a.sunscreen+'</td><td>'+Q[3].show(a.effects)+'</td></tr>';
+function group(rx,list){
+  const mine=list.filter(a=>rx?a.rx===rx.code:!a.rx).sort((x,y)=>new Date(x.at)-new Date(y.at));
+  if(!rx&&!mine.length)return'';
+  let html='<div class="card"><b>'+(rx?esc(rx.name)+' ('+esc(rx.pid)+')':'General check-ins')+'</b>';
+  if(rx)html+='<br>Complaint: '+esc(rx.complaint)+'<br>Prescription '+rx.code+' generated '+fmt(rx.created);
+  html+=flags(mine).map(x=>'<div class="card flag">'+esc(x)+'</div>').join('');
+  if(!mine.length)html+='<p>Waiting for the patient to check in.</p>';
+  mine.forEach(a=>{
+    html+='<div class="ci"><b>Checked in '+fmt(a.at)+'</b><ul>'+a.qa.map(x=>'<li>'+esc(x.q)+' <b>'+esc(x.a)+'</b></li>').join('')+'</ul></div>';
   });
-  html+='</table></div>';
-  const q=h.filter(a=>a.note&&a.note!=='no').map(a=>'<p>'+a.date+': "'+a.note+'"</p>').join('');
-  box.innerHTML=html+(q?'<div class="card"><b>Patient notes</b>'+q+'</div>':'');
+  return html+'</div>';
+}
+function renderDoc(){
+  const box=$('#dash');
+  try{
+    const rxs=store.get('bd_rx').slice().reverse(),list=store.get('bd');
+    const html=rxs.map(r=>group(r,list)).join('')+group(null,list);
+    box.innerHTML=html||'<p>No prescriptions or check-ins yet. Generate a prescription above, then complete a check-in in the Patient tab.</p>';
+  }catch(e){box.innerHTML='<div class="card flag">Could not show summaries: '+esc(e.message)+'</div>'}
 }
 
+/* ---------- Demo data and wiring ---------- */
 $('#demo').onclick=()=>{
-  const d=[[6,1,'always','none'],[5,2,'sometimes','mild'],[3,3,'never','burning'],[2,4,'never','burning bahut']];
-  localStorage.setItem('bd',JSON.stringify(d.map((x,i)=>({
-    date:'2026-11-0'+(i*2+1),adherence_days:x[0],sun_hours:x[1],sunscreen:x[2],effects:pEff(x[3]),note:i===3?'jalan badh gayi hai':'no',low:[]
-  }))));
-  renderDoc();
+  const rx={code:'RX-DEMO',name:'Demo Patient',pid:'P-000',complaint:'Melasma on both cheeks',keys:Q.map(q=>q.k),custom:[],created:'2026-11-01T09:30:00.000Z'};
+  const rows=[[6,1,'always','none','no'],[5,2,'sometimes','jalan thoda','no'],[3,3,'never','burning','no'],[2,4,'never','burning bahut','jalan badh gayi hai']];
+  store.set('bd_rx',store.get('bd_rx').filter(r=>r.code!=='RX-DEMO').concat(rx));
+  const keep=store.get('bd').filter(a=>a.rx!=='RX-DEMO');
+  store.set('bd',keep);
+  rows.forEach((x,i)=>{
+    const vals=[x[0],x[1],x[2],pEff(x[3]),x[4]];
+    record(rx,Q.map((q,j)=>({q,v:vals[j],low:false})));
+    const h=store.get('bd');h[h.length-1].at='2026-11-0'+(i*2+2)+'T10:15:00.000Z';store.set('bd',h);
+  });
+  renderSel();renderDoc();
 };
 document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{
   lang=b.dataset.l;
@@ -321,9 +426,12 @@ document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{
 document.querySelectorAll('#confirm button').forEach(b=>b.onclick=()=>answer(b.dataset.y));
 $('#typed').onsubmit=e=>{e.preventDefault();const v=$('#ti').value.trim();if(v){answer(v);$('#ti').value=''}};
 $('#start').onclick=run;
-$('#tp').onclick=()=>{$('#vp').hidden=false;$('#vd').hidden=true;$('#tp').classList.add('on');$('#td').classList.remove('on')};
-$('#td').onclick=()=>{$('#vp').hidden=true;$('#vd').hidden=false;$('#td').classList.add('on');$('#tp').classList.remove('on');renderDoc()};
+$('#rxSel').onchange=showInfo;
+$('#cqAdd').onclick=addCustom;
+$('#rxGen').onclick=generateRx;
+$('#tp').onclick=()=>{$('#vp').hidden=false;$('#vd').hidden=true;$('#tp').classList.add('on');$('#td').classList.remove('on');renderSel()};
+$('#td').onclick=()=>{$('#vp').hidden=true;$('#vd').hidden=false;$('#td').classList.add('on');$('#tp').classList.remove('on');renderRxQs();renderDoc()};
+renderSel();renderRxQs();
 </script>
 </body>
 </html>
-

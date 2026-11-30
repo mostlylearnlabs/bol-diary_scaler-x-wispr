@@ -319,7 +319,7 @@ function generateRx(){
   if(!keys.length&&!custom.length){out.innerHTML='<div class="card flag">Select at least one question.</div>';return}
   const rx={code:'RX-'+Math.floor(1000+Math.random()*9000),name,pid,complaint:comp,keys,custom,created:new Date().toISOString()};
   const list=store.get('bd_rx');list.push(rx);
-  if(!store.set('bd_rx',list)){out.innerHTML='<div class="card flag">Could not save: browser storage is blocked. Open the app at http://localhost:3000.</div>';return}
+  if(!store.set('bd_rx',list)){out.innerHTML='<div class="card flag">Could not save: browser storage is blocked. Allow site storage, then open <a href="https://bol-diary.onrender.com/">https://bol-diary.onrender.com/</a> (or http://localhost:3000 if running locally).</div>';return}
   out.innerHTML='<div class="card"><b>Prescription '+rx.code+' generated</b> for '+esc(name)+' ('+esc(pid)+'), '+fmt(rx.created)+'.<br>Ask the patient to open the Patient tab and pick this prescription.</div>';
   ['#rxName','#rxId','#rxComp'].forEach(i=>$(i).value='');
   customQs=[];renderRxQs();renderSel();renderDoc();
@@ -379,7 +379,7 @@ async function run(){
   const ok=record(rx,items);
   $('#card').hidden=true;
   const r=$('#result');r.hidden=false;
-  r.innerHTML='<div class="card"><b>'+(ok?'Saved. Thank you / धन्यवाद.':'Could not save: open the app at http://localhost:3000')+'</b><ul>'+
+  r.innerHTML='<div class="card"><b>'+(ok?'Saved. Thank you / धन्यवाद.':'Could not save: allow site storage, then open <a href="https://bol-diary.onrender.com/">https://bol-diary.onrender.com/</a> (or http://localhost:3000 if running locally).')+'</b><ul>'+
     items.map(i=>'<li>'+esc(i.q.p.en)+' <b>'+esc(i.q.show(i.v))+'</b></li>').join('')+
     '</ul></div><button class="big" onclick="location.reload()">New check-in</button>';
   speak(lang==='hi'?'धन्यवाद। आपका जवाब सेव हो गया।':'Thank you. Your check-in is saved.');
